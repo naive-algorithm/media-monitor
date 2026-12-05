@@ -2,9 +2,13 @@ import { Injectable, NotFoundException } from "@nestjs/common";
 import { Article } from "./article.entity";
 import { ArticlesRepository } from "./articles.repository";
 import { CreateArticleResult } from "./create-article.types";
-import { ArticlesListItem } from "./articles.types";
+import type {
+  ArticlePage,
+  ArticleListItem,
+  ArticleCursor,
+} from "./articles.types";
 
-function toArticlesListItem(article: Article): ArticlesListItem {
+function toArticleListItem(article: Article): ArticleListItem {
   return {
     id: article.id,
     sourceId: article.sourceId,
@@ -35,14 +39,20 @@ export class ArticlesService {
     topicCode: string,
     classifierVersion: string,
     limit: number,
-  ): Promise<ArticlesListItem[]> {
-    const articles = await this.articlesRepository.findByTopic(
+    cursor?: ArticleCursor,
+  ): Promise<ArticlePage<ArticleListItem>> {
+    const articlePage = await this.articlesRepository.findByTopic(
       topicCode,
       classifierVersion,
       limit,
+      cursor,
     );
 
-    return articles.map(toArticlesListItem);
+    return {
+      articles: articlePage.articles.map(toArticleListItem),
+      hasMore: articlePage.hasMore,
+      nextCursor: articlePage.nextCursor,
+    };
   }
 
   async findArticleIdsPendingClassification(

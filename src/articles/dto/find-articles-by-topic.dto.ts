@@ -1,5 +1,13 @@
 import { Transform, Type } from "class-transformer";
-import { IsInt, IsNotEmpty, IsString, Max, MaxLength, Min } from "class-validator";
+import {
+  IsInt,
+  IsNotEmpty,
+  IsOptional,
+  IsString,
+  Max,
+  MaxLength,
+  Min,
+} from "class-validator";
 
 export class FindArticlesByTopicDto {
   @Transform(
@@ -25,4 +33,10 @@ export class FindArticlesByTopicDto {
   @Min(1)
   @Max(100)
   limit = 20;
+
+  @IsOptional()
+  @IsString()
+  @IsNotEmpty()
+  @MaxLength(512)
+  cursor?: string;
 }

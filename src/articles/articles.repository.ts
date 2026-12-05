@@ -6,6 +6,19 @@ import {
   CreateArticleResult,
   CreateArticleStatus,
 } from "./create-article.types";
+import type { ArticleCursor, ArticlePage } from "./articles.types";
+
+type ArticleByTopicRow = {
+  id: number;
+  source_id: number;
+  title: string;
+  description: string | null;
+  url: string;
+  external_id: string;
+  published_at: Date;
+  cursor_published_at: string;
+};
+
 @Injectable()
 export class ArticlesRepository {
   constructor(@Inject(DATABASE_POOL) private pool: Pool) {}
@@ -43,19 +56,61 @@ export class ArticlesRepository {
     topicCode: string,
     classifierVersion: string,
     limit: number,
-  ): Promise<Article[]> {
-    const result = await this.pool.query(
-      `SELECT a.* FROM articles AS a
-       JOIN article_classifications AS c ON a.id = c.article_id
-       JOIN article_classification_topics AS t ON c.id = t.classification_id
-       WHERE t.topic_code = $1 AND c.classifier_version = $2
-       ORDER BY a.published_at DESC, a.id DESC
-       LIMIT $3
+    cursor?: ArticleCursor,
+  ): Promise<ArticlePage<Article>> {
+    const parameters: Array<string | number> = [
+      topicCode,
+      classifierVersion,
+      limit + 1,
+    ];
+
+    let cursorCondition = "";
+    if (cursor) {
+      cursorCondition = `AND (a.published_at, a.id) < ($4::timestamptz, $5::integer)`;
+      parameters.push(cursor.publishedAt, cursor.id);
+    }
+
+    const result = await this.pool.query<ArticleByTopicRow>(
+      `
+        SELECT
+          a.*,
+          to_char(
+            a.published_at AT TIME ZONE 'UTC',
+            'YYYY-MM-DD"T"HH24:MI:SS.US"Z"'
+          ) AS cursor_published_at
+        FROM articles AS a
+        JOIN article_classifications AS c
+          ON c.article_id = a.id
+        JOIN article_classification_topics AS t
+          ON t.classification_id = c.id
+        WHERE t.topic_code = $1
+          AND c.classifier_version = $2
+          ${cursorCondition}
+        ORDER BY a.published_at DESC, a.id DESC
+        LIMIT $3
       `,
-      [topicCode, classifierVersion, limit],
+      parameters,
     );
 
-    return result.rows.map((row) => this.mapRowToArticle(row));
+    const hasMore = result.rows.length > limit;
+
+    const pageRows = result.rows.slice(0, limit);
+
+    const lastRow = pageRows.at(-1);
+
+    const nextCursor =
+      hasMore && lastRow
+        ? {
+            id: lastRow.id,
+            publishedAt: lastRow.cursor_published_at,
+          }
+        : null;
+
+    return {
+      articles: pageRows.map((row) => this.mapRowToArticle(row)),
+      hasMore,
+      nextCursor,
+    };
   }
 
   async create(article: Article): Promise<CreateArticleResult> {

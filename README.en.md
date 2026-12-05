@@ -17,7 +17,7 @@ The project is in early, active development, combining service engineering with 
 | Sources and articles | REST API, PostgreSQL, source enable/disable controls |
 | News ingestion | RSS adapter, normalization, queue, separate worker, and attempt history |
 | Classification | Local model, separate queue and worker, periodic scheduling, transactional topic persistence |
-| Topic-based retrieval | Next: filters by topic, source, date, and classifier version |
+| Topic-based retrieval | Topic and classifier version filters, cursor pagination; source and date filters next |
 | Analytics | Planned: news agenda time series and comparison with one economic indicator |
 
 ## Architecture
@@ -189,7 +189,7 @@ Code: [processor](src/classification/queue/classification.processor.ts), [servic
 
 ## 3. Topic-based retrieval and analytics
 
-**Next MVP stage.** Classification results are already persisted; topic endpoints and analytics aggregates are still under development.
+Articles are available by topic and classifier version through `GET /articles`, with cursor pagination. Next steps are source and date filters, retrieval of `UNCLASSIFIED` articles, and analytics aggregates.
 
 Planned workflow:
 
@@ -318,11 +318,15 @@ If articles do not appear, check the ingestion logs and connectivity to PostgreS
 | `POST` | `/sources` | Create an enabled source |
 | `POST` | `/sources/:id/enable` | Enable a source; returns `204` |
 | `POST` | `/sources/:id/disable` | Disable a source; returns `204` |
-| `GET` | `/articles` | List articles by topic and classifier version, with a result limit |
+| `GET` | `/articles` | List articles by topic and classifier version, with cursor pagination |
 | `GET` | `/articles/:id` | Retrieve an article |
 | `DELETE` | `/articles/:id` | Delete an article; returns `204` |
 
-`GET /articles` requires `topicCode` and `classifierVersion`; `limit` is an integer from 1 to 100 and defaults to 20. Example: `/articles?topicCode=medtop:20000574&classifierVersion=0.1.0&limit=20`. Results are ordered by publication date and ID descending; the internal `externalId` is omitted. No matches returns `[]`; invalid or unexpected parameters return `400`. Cursor pagination is not implemented yet.
+`GET /articles` requires `topicCode` and `classifierVersion`; `limit` is an integer from 1 to 100 and defaults to 20. Example: `/articles?topicCode=medtop:20000574&classifierVersion=0.1.0&limit=20`. Results are ordered by publication date and ID descending; the internal `externalId` is omitted.
+
+The response contains `articles`, `hasMore`, and `nextCursor`. To request the next page, pass the returned `nextCursor` string as the `cursor` query parameter, keeping the same topic and version. Clients do not need to parse the cursor. The final page has `hasMore: false` and `nextCursor: null`. No matches returns `{"articles":[],"hasMore":false,"nextCursor":null}`. Invalid parameters, malformed cursors, or unexpected fields return `400`.
+
+The cursor preserves the exact publication timestamp and ID of the last returned article. Pagination moves toward older publications; omitting the cursor starts again. Reset the cursor when changing filters. Each request reads current data rather than a snapshot shared across pages.
 
 Request body for `POST /sources`:
 
@@ -358,8 +362,8 @@ node dist/classification-worker.js
 
 ## Next milestones
 
-1. Complete classification attempt history and retry admission.
-2. Add topic-based retrieval with filters and pagination.
+1. Improve classification queue progression and retry admission.
+2. Extend topic-based retrieval with source and date filters and access to `UNCLASSIFIED` articles.
 3. Build time series of counts, topic shares, and coverage.
 4. Integrate one economic indicator and exploratory comparison.
 5. Improve classification using reviewed annotations and expand sources and formats.
