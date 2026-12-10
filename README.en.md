@@ -18,7 +18,7 @@ The project is in early, active development, combining service engineering with 
 | News ingestion | RSS adapter, normalization, queue, separate worker, and attempt history |
 | Classification | Local model, separate queue and worker, periodic scheduling, transactional topic persistence |
 | Topic-based retrieval | Topic and classifier version filters, cursor pagination; source and date filters next |
-| Analytics | Planned: news agenda time series and comparison with one economic indicator |
+| Analytics | Daily publication counts by topic and version; shares, coverage, and an economic indicator next |
 
 ## Architecture
 
@@ -189,7 +189,9 @@ Code: [processor](src/classification/queue/classification.processor.ts), [servic
 
 ## 3. Topic-based retrieval and analytics
 
-Articles are available by topic and classifier version through `GET /articles`, with cursor pagination. Next steps are source and date filters, retrieval of `UNCLASSIFIED` articles, and analytics aggregates.
+Articles are available by topic and classifier version through `GET /articles`, with cursor pagination. `GET /analytics/topics/daily` returns daily UTC publication counts for a selected topic and period. PostgreSQL aggregates by publication date; the response includes the topic, version, period boundaries, and time-series points.
+
+The current metric counts matching publications without estimating collection completeness or classification coverage. Days without matches are omitted; no matches for the entire period returns `points: []`. Next steps are a complete calendar, shares and coverage, source and date filters for article retrieval, and access to `UNCLASSIFIED` articles.
 
 Planned workflow:
 
@@ -321,12 +323,32 @@ If articles do not appear, check the ingestion logs and connectivity to PostgreS
 | `GET` | `/articles` | List articles by topic and classifier version, with cursor pagination |
 | `GET` | `/articles/:id` | Retrieve an article |
 | `DELETE` | `/articles/:id` | Delete an article; returns `204` |
+| `GET` | `/analytics/topics/daily` | Daily publication counts for a selected topic |
 
 `GET /articles` requires `topicCode` and `classifierVersion`; `limit` is an integer from 1 to 100 and defaults to 20. Example: `/articles?topicCode=medtop:20000574&classifierVersion=0.1.0&limit=20`. Results are ordered by publication date and ID descending; the internal `externalId` is omitted.
 
 The response contains `articles`, `hasMore`, and `nextCursor`. To request the next page, pass the returned `nextCursor` string as the `cursor` query parameter, keeping the same topic and version. Clients do not need to parse the cursor. The final page has `hasMore: false` and `nextCursor: null`. No matches returns `{"articles":[],"hasMore":false,"nextCursor":null}`. Invalid parameters, malformed cursors, or unexpected fields return `400`.
 
 The cursor preserves the exact publication timestamp and ID of the last returned article. Pagination moves toward older publications; omitting the cursor starts again. Reset the cursor when changing filters. Each request reads current data rather than a snapshot shared across pages.
+
+`GET /analytics/topics/daily` requires `topicCode`, `classifierVersion`, `from`, and `to`. Dates use `YYYY-MM-DD` and denote UTC midnight boundaries: the start is inclusive and the end exclusive (`[from, to)`). The period must be positive and no longer than 366 days. Invalid dates, ranges, or unexpected parameters return `400`.
+
+Example for the whole of October: `/analytics/topics/daily?topicCode=medtop:20000574&classifierVersion=0.1.0&from=2026-10-01&to=2026-11-01`.
+
+```json
+{
+  "topicCode": "medtop:20000574",
+  "classifierVersion": "0.1.0",
+  "from": "2026-10-01",
+  "to": "2026-11-01",
+  "timezone": "UTC",
+  "points": [
+    { "date": "2026-10-14", "articleCount": 8 }
+  ]
+}
+```
+
+The values are illustrative; the actual series depends on the database contents.
 
 Request body for `POST /sources`:
 

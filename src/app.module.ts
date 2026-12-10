@@ -10,6 +10,7 @@ import { CollectorsModule } from "./collectors/collectors.module";
 import { QueueInfrastructureModule } from "./queue-infrastructure/queue-infrastructure.module";
 import { IngestionRunsModule } from "./news-ingestion/runs/ingestion-runs.module";
 import { ClassificationSchedulerModule } from "./classification/scheduling/classification-scheduler.module";
+import { AnalyticsModule } from "./analytics/analytics.module";
 
 @Module({
   imports: [
@@ -26,6 +27,7 @@ import { ClassificationSchedulerModule } from "./classification/scheduling/class
     CollectorsModule,
     IngestionRunsModule,
     ClassificationSchedulerModule,
+    AnalyticsModule,
   ],
   controllers: [],
   providers: [],
